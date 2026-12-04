@@ -16,7 +16,8 @@ export function cena(wartosc) {
   const t = String(wartosc).trim().replace(',', '.').replace(/\s*(zł|zl|pln)\s*$/i, '');
   if (!/^\d+(\.\d+)?$/.test(t)) return null;
   const liczba = Number(t);
-  return Number.isFinite(liczba) && liczba > 0 ? Math.round(liczba * 100) / 100 : null;
+  // Ceny poniżej 5 gr to błąd źródła (np. „promocje” po 0,01 zł w antonce), nie cena (od 30.11.2026).
+  return Number.isFinite(liczba) && liczba >= 0.05 ? Math.round(liczba * 100) / 100 : null;
 }
 
 const JEDNOSTKI = { kg: ['g', 1000], dag: ['g', 10], g: ['g', 1], l: ['ml', 1000], cl: ['ml', 10], ml: ['ml', 1], szt: ['szt', 1] };
@@ -40,7 +41,10 @@ export function ilosc(tekst) {
   let t = String(tekst ?? '').toLowerCase().replace(/ /g, ' ');
   if (!t.trim()) return null;
   t = t.replace(new RegExp(String.raw`\b(\d+)\s*/\s*\d+\s*${JEDN}\b`, 'g'), '$1$2');
-  const wielopak = [...t.matchAll(new RegExp(String.raw`(\d+)\s*[x×*]\s*${LICZBA}\s*${JEDN}\b`, 'g'))];
+  const plus = iloscZPlusem(t);
+  if (plus) return plus;
+  // „4x100g”, „6 x 1,5 l”; herbata: „100TX1,4G”, „40 tb x 2 g” (liczba torebek x masa torebki)
+  const wielopak = [...t.matchAll(new RegExp(String.raw`(\d+)\s*(?:tb|t|torebek)?\s*[x×*]\s*${LICZBA}\s*${JEDN}\b`, 'g'))];
   if (wielopak.length) {
     const [, ile, wartosc, jednostka] = wielopak.at(-1);
     const jedna = przelicz(wartosc, jednostka);
@@ -52,9 +56,47 @@ export function ilosc(tekst) {
   const wagaISztuki = t.match(new RegExp(String.raw`(?<![\d,]|\d\.)${LICZBA}\s*(kg|dag|g|ml|cl|l)\.?\s*\(\s*\d+\s*(?:szt|sztuk)\.?\s*\)`));
   if (wagaISztuki && !/jaj|słodzik|slodzik|bulion|rosół|rosol/.test(t)) return przelicz(wagaISztuki[1], wagaISztuki[2]);
   const trafienia = [...t.matchAll(new RegExp(String.raw`(?<![\d,]|\d\.)${LICZBA}\s*${JEDN}\.?(?![a-ząćęłńóśźż])`, 'g'))];
-  if (!trafienia.length) return null;
+  if (!trafienia.length) return torebkiHerbaty(t);
   const [, wartosc, jednostka] = trafienia.at(-1);
   return przelicz(wartosc, jednostka);
+}
+
+/**
+ * Opakowanie z dodatkiem „gratis” (od 30.11.2026; dotąd brana była tylko liczba po plusie, np. „370g+30g” = 30 g):
+ * „370g+30g” = 400 g, „2l+200ml gratis” = 2200 ml, „500 g + 200 g” = 700 g, „300+2X25 g” = 350 g,
+ * „8+1 gratis x45ml” = 9 x 45 ml. „6+1GRA 154 g” (bez jednostki po plusie) nie jest dodatkiem.
+ */
+const NIE_LITERA = '(?![a-ząćęłńóśźż])';
+function iloscZPlusem(t) {
+  let m = t.match(new RegExp(String.raw`(?<![\d,.])(\d+)\s*\+\s*(\d+)\s*gratis\s*[x×*]\s*${LICZBA}\s*${JEDN}${NIE_LITERA}`));
+  if (m) {
+    const jedna = przelicz(m[3], m[4]);
+    const ile = Number(m[1]) + Number(m[2]);
+    return jedna ? { value: Math.round(jedna.value * ile * 100) / 100, unit: jedna.unit, opakowania: ile } : null;
+  }
+  m = t.match(new RegExp(String.raw`(?<![\d,.])${LICZBA}\s*${JEDN}?\s*\+\s*(\d+)\s*[x×*]\s*${LICZBA}\s*${JEDN}${NIE_LITERA}`));
+  if (m) {
+    const a = przelicz(m[1], m[2] ?? m[5]), b = przelicz(m[4], m[5]);
+    return a && b && a.unit === b.unit ? { value: Math.round((a.value + b.value * Number(m[3])) * 100) / 100, unit: a.unit } : null;
+  }
+  m = t.match(new RegExp(String.raw`(?<![\d,.])${LICZBA}\s*${JEDN}?\s*\+\s*${LICZBA}\s*${JEDN}${NIE_LITERA}`));
+  if (m) {
+    const a = przelicz(m[1], m[2] ?? m[4]), b = przelicz(m[3], m[4]);
+    return a && b && a.unit === b.unit ? { value: Math.round((a.value + b.value) * 100) / 100, unit: a.unit } : null;
+  }
+  return null;
+}
+
+/**
+ * Herbata bez gramatury: liczba torebek z nazwy ('HERBATA LIPTON 25TB', 'MIX 20 tb', 'PIRAMIDKI MIX X20', '20 PIRAMIDEK') jako sztuki.
+ * Te same zasady co w migracji 20261126000100 (herbaty już zapisane w bazie).
+ */
+function torebkiHerbaty(t) {
+  if (!/herbat|(^|[^a-ząćęłńóśźż])(her|herb)([^a-ząćęłńóśźż]|$)/.test(t)) return null;
+  const m = t.match(/(?:^|[^\d,.])(\d{1,3})\s*(?:tb|t|torebek|torebki|piramidek|piramid)(?![a-ząćęłńóśźż])/)
+    ?? (/herbat/.test(t) ? t.match(/(?:^|[^a-ząćęłńóśźż])x\s?(\d{1,3})\s*$/) : null);
+  const n = m ? Number(m[1]) : 0;
+  return n >= 5 && n <= 300 ? { value: n, unit: 'szt' } : null;
 }
 
 /** Czy tekst wskazuje cenę za wagę (luzem), np. 'Cytryna kg', 'za 1 kg', jednostka 'kg' lub '100g'. */

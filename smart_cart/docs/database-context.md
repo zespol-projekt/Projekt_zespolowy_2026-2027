@@ -3,6 +3,8 @@
 Stan po wdrożeniu pięciu migracji **14 listopada 2026**. Źródła definicji: [migracje](../supabase/migrations) i ponowiony [eksport schematu](../supabase-schema.sql). Eksport zawiera 10 tabel, 2 widoki i 15 funkcji w `public`, a także triggery, indeksy, ograniczenia, RLS i uprawnienia.
 SHA-256: `ce5ba072d51496ca5dcd2db0bba7fa587c3d48211a7ed5fec679f578c7c87872`.
 
+**Aktualizacja 26.11.2026 (gałąź `feat/damian-wyszukiwanie-2`, jeszcze nie we wspólnej bazie):** migracja `20261126000100_search_aliases.sql` dodaje kolumny wyszukiwania rodzajów (`search_aliases`, `search_boost`, `search_main`) i produkt bazowy „Produkty niespożywcze (poza katalogiem)” bez podkategorii. Opis: [rodzaje produktów](rodzaje-produktow.md), punkt „Wyszukiwarka: synonimy”. Migracja `20261128000100_product_type_variants.sql` (ta sama gałąź) dodaje podrodzaje według tłuszczu, typu mąki i marki napoju oraz dwa rodzaje („Mieszanka żelująca”, „Napój w proszku”); bez zmian struktury tabel. Migracja `20261129000100_search_type_fixes.sql` (ta sama gałąź) dodaje podrodzaje („do wyboru”, Dzik, marchewka z groszkiem, Oreo), korekty i synonimy, zmienia nazwę rodzaju wafelków i kolejność smaków w `catalog_search`; bez zmian struktury tabel. Migracja `20261130000100_search_subcategories.sql` (ta sama gałąź) zmienia wyszukiwanie (rodzaje z podkategorii nazwanej zapytaniem, odmiana), dodaje pole `product_type` w `catalog_item`, rodzaj „Knoppers” i trzy podrodzaje; bez zmian struktury tabel. Migracja `20261130000200_non_food_cleanup.sql` przenosi produkty niespożywcze (maszynki do golenia, kosmetyki, zabawki, chlebak…) do produktu bazowego „Produkty niespożywcze (poza katalogiem)”; importer pomija je od 30.11.2026.
+
 **Aktualizacja 24.11.2026:** we wspólnej bazie są też migracje `20261124000100` – `20261124000900` (rodzaje produktów, wyszukiwanie). Eksport schematu odświeżono po ich wdrożeniu. Zmiany struktury opisuje sekcja „Rodzaje produktów” niżej. Szczegóły: [rodzaje produktów](rodzaje-produktow.md), kontrakt RPC: [API katalogu](api-katalogu.md).
 
 Opis starej struktury i potwierdzonych przed naprawą błędów zachowano w [audycie bazy przed zmianami](database-audit-before-fixes.md). Rozmowa Gemini jest źródłem historycznym, nie aktualnym kontraktem.
@@ -26,7 +28,7 @@ Jedna lista zawiera najwyżej 100 grup; jedna pozycja na grupę. Powtórne dodan
 
 `sale_mode`: `package` oznacza pełne opakowania, `bulk` masę według znanej podstawy ceny, `unknown` wyłącza ofertę z kalkulacji. `classification_source='reviewed'` chroni ręczną klasyfikację przed automatycznym nadpisaniem. Zachowawcze reguły nazw dotyczą m.in. mleka z podanym rodzajem/tłuszczem/laktozą, określonych typów mąki i ryżu, masła i jajek. Pozostałe produkty zachowują oddzielne grupy, dopóki nie zostanie potwierdzona równoważność.
 
-`regular_price_observed_at` jest rzeczywistą datą potwierdzenia, nie czasem importu. Brak daty jest widoczny w UI. Cena regularna `prawdziwa` nie wygasa automatycznie. Status `estymowana` nie jest używany do wyceny.
+`regular_price_observed_at` jest rzeczywistą datą potwierdzenia, nie czasem importu. Brak daty jest widoczny w UI. Cena regularna `prawdziwa` nie wygasa automatycznie. Status `estymowana` nie jest używany do wyceny. Od migracji `20261130000300` status `estymowana` dostają też stare ceny regularne (≥ 60 dni starsze i < 50% potwierdzonej ceny produktu w innej sieci) — `public.mark_stale_offer_prices()`, wywoływana przez importer.
 
 ## Promocje
 
@@ -70,7 +72,7 @@ Rodzaj produktu (np. „Pomidory krojone w puszce”, „Paluszki rybne”) łą
 
 | Tabela / kolumna | Przeznaczenie |
 | --- | --- |
-| `product_types` | Rodzaj: slug, nazwa, podkategoria, jednostka (`g` / `ml` / `szt`), `g_ml_equal`, typowe opakowanie, `parent_id` (smak, np. „Chipsy ziemniaczane paprykowe” pod „Chipsy ziemniaczane”) |
+| `product_types` | Rodzaj: slug, nazwa, podkategoria, jednostka (`g` / `ml` / `szt`), `g_ml_equal`, typowe opakowanie, `parent_id` (smak, np. „Chipsy ziemniaczane paprykowe” pod „Chipsy ziemniaczane”). Od 26.11.2026 też wyszukiwarka: `search_aliases` (synonimy, np. „jajka” przy „Jaja rozmiar M”), `search_boost` (podstawowy rodzaj wyżej w wynikach), `search_main` (nazwa bez nawiasu, wylicza wyzwalacz) |
 | `product_type_rules` | Reguły przypisania: priorytet, produkty bazowe, wzorzec i wykluczenie (wyrażenia regularne); notatka `korekta` oznacza poprawki błędnych przypisań |
 | `product_type_reviews` | Ręczna decyzja dla produktu (ma pierwszeństwo przed regułami) |
 | `favorite_types` | Prywatne ulubione rodzaje (RLS jak `favorite_groups`) |

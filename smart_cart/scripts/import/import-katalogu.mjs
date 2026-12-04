@@ -24,7 +24,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normTekst, rdzenNazwy, WZORZEC_ILOSCI_W_NAZWIE } from './normalizacja.mjs';
-import { kategoriaNiespozywcza, produktBazowy, ZRODLO_SLOWNIKA } from './slownik.mjs';
+import { kategoriaNiespozywcza, niespozywczaNazwa, produktBazowy, ZRODLO_SLOWNIKA } from './slownik.mjs';
 import { wczytajZrodla } from './zrodla.mjs';
 import { wspolczynniki, wyliczRegularna, ZRODLO_WYLICZONEJ } from './wyliczanie.mjs';
 
@@ -122,6 +122,7 @@ export function pozycjeZObserwacji(obserwacje, { regularneZPromocji = false } = 
   for (const o of obserwacje) {
     if (!o.cena_regularna && !(o.oferta_okresowa && o.oferta_okresowa.kwota !== null)) { pomin('brak_uzytecznej_ceny', o); continue; }
     if (kategoriaNiespozywcza(o.kategoria_zrodla)) { pomin('kategoria_niespozywcza_zrodla', o); continue; }
+    if (niespozywczaNazwa(o.nazwa)) { pomin('niespozywcza_nazwa', o); continue; }
     const bazowy = produktBazowy(o.nazwa);
     if (!bazowy) { pomin('brak_produktu_bazowego', o); continue; }
     const i = przyjete.length;
@@ -418,7 +419,17 @@ SELECT left(d.store_id || ':' || p.product_key, 64), d.store_id, d.product_id, d
 FROM imp_oferty d JOIN public.products p ON p.id = d.product_id
 WHERE d.offer_id IS NULL;
 ${sprzatanie ? SQL_SPRZATANIA : ''}
+-- Nieaktualne ceny: oferta dużo starsza i < 50% potwierdzonej ceny tego produktu w innej sieci -> 'estymowana'
+-- (nie bierze udziału w porównaniu). Wywołanie tylko, gdy migracja 20261130000300 jest wdrożona.
+CREATE TEMP TABLE imp_nieaktualne (oznaczone integer) ON COMMIT DROP;
+DO $$ BEGIN
+  IF to_regprocedure('public.mark_stale_offer_prices()') IS NOT NULL THEN
+    INSERT INTO imp_nieaktualne SELECT public.mark_stale_offer_prices();
+  END IF;
+END $$;
 -- Raport (wyniki widoczne w psql).
+SELECT coalesce((SELECT oznaczone FROM imp_nieaktualne), 0) AS nieaktualne_ceny_oznaczone_teraz,
+  (SELECT count(*) FROM public.store_offers WHERE price_status = 'estymowana') AS oferty_z_cena_estymowana;
 SELECT dopasowanie, count(*) AS pozycje FROM imp_dop GROUP BY 1 ORDER BY 1;
 SELECT count(*) FILTER (WHERE offer_id IS NULL) AS nowe_oferty, count(*) FILTER (WHERE offer_id IS NOT NULL) AS zastapione_oferty FROM imp_oferty;
 SELECT s.slug AS siec, coalesce(p.duble, 0) AS mozliwe_duble_przed, coalesce(n.duble, 0) AS mozliwe_duble_po

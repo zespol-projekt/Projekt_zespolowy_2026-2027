@@ -13,6 +13,17 @@ test('ilość opakowania: jednostki, przecinki, wielopaki, masa brutto, procenty
   assert.deepEqual(ilosc('0,3 kg'), { value: 300, unit: 'g' });
   assert.deepEqual(ilosc('Mleko UHT 3,2% 1 l'), { value: 1000, unit: 'ml' });
   assert.deepEqual(ilosc('4x100g'), { value: 400, unit: 'g', opakowania: 4 });
+  // dodatek gratis (30.11.2026)
+  assert.deepEqual(ilosc('JOGURT NATUR.PRIMO ZOTT 370g+30g'), { value: 400, unit: 'g' });
+  assert.deepEqual(ilosc('JOGURT NATUR. ZOTT PRIMO 180g/180g+20g'), { value: 200, unit: 'g' });
+  assert.deepEqual(ilosc('Napój gaz. Hoop Cola 2l+200ml gratis'), { value: 2200, unit: 'ml' });
+  assert.deepEqual(ilosc('DorszPoGreckuZWarzyw 500 g + 200 g'), { value: 700, unit: 'g' });
+  assert.deepEqual(ilosc('NUGGETSY Z KURCZAKA Z SOSAMI 300+2X25 g'), { value: 350, unit: 'g' });
+  assert.deepEqual(ilosc('Lody multipack cyt. trusk. Kaktus 8+1 gratis x45ml'), { value: 405, unit: 'ml', opakowania: 9 });
+  assert.deepEqual(ilosc('WAFELEK NUTELLA BREADY 6+1GRA 154 g'), { value: 154, unit: 'g' });
+  assert.deepEqual(ilosc('SER GOUDA 150 g 1+1 gratis'), { value: 150, unit: 'g' });
+  assert.equal(cena('0,01'), null);
+  assert.equal(cena('0,05'), 0.05);
   assert.deepEqual(ilosc('(4 x 82,5 g)'), { value: 330, unit: 'g', opakowania: 4 });
   assert.deepEqual(ilosc('6x1,5l'), { value: 9000, unit: 'ml', opakowania: 6 });
   assert.deepEqual(ilosc('185/130g'), { value: 185, unit: 'g' });
@@ -22,6 +33,18 @@ test('ilość opakowania: jednostki, przecinki, wielopaki, masa brutto, procenty
   assert.deepEqual(ilosc('Carrefour Extra Jaja przepiórcze 220 g (18 sztuk)'), { value: 18, unit: 'szt' });
   assert.deepEqual(ilosc('Winiary Bulion warzywny 120 g (12 sztuk)'), { value: 12, unit: 'szt' });
   assert.deepEqual(ilosc('5 dag'), { value: 50, unit: 'g' });
+  // herbata bez gramatury: liczba torebek (migracja 20261126000100)
+  assert.deepEqual(ilosc('HERBATA CZARNA LIPTON YL 25TB'), { value: 25, unit: 'szt' });
+  assert.deepEqual(ilosc('HERBATA OWOCOWA TEEKANNE MIX 20 tb'), { value: 20, unit: 'szt' });
+  assert.deepEqual(ilosc('HER CZARNA REMSEY AROMATYZOWANA MIX 20TB'), { value: 20, unit: 'szt' });
+  assert.deepEqual(ilosc('HERBATA ZIELONA LIPTON PIRAMIDKI MIX X20'), { value: 20, unit: 'szt' });
+  assert.deepEqual(ilosc('HERBATA LIPTON SMAKOWA MIX 20 PIRAMIDEK'), { value: 20, unit: 'szt' });
+  assert.deepEqual(ilosc('Big-Active Herbata biała 30 g (20 x 1,5 g)'), { value: 30, unit: 'g', opakowania: 20 });
+  assert.equal(ilosc('LIPTON Herbata czarna Earl Grey'), null);
+  assert.equal(ilosc('Kawa 20 tb'), null);
+  // herbata: liczba torebek x masa torebki (migracja 20261128000100)
+  assert.deepEqual(ilosc('HERBATA EXP. CZARNA SAGA 100TX1,4G'), { value: 140, unit: 'g', opakowania: 100 });
+  assert.deepEqual(ilosc('HERBATA OWOCOWA TWÓJOGRÓD 40 tb x 2 g'), { value: 80, unit: 'g', opakowania: 40 });
   for (const brak of ['', 'Mleko 3.2% Pilos', '1 zestaw', 'kg', '10rolek', 'Mleko 1 laktoza']) assert.equal(ilosc(brak), null, brak);
 });
 
@@ -86,6 +109,13 @@ test('tanszykoszyk: pole regular_price nie jest ceną regularną; regularna tylk
   const odniesienie = obserwacjaTanszykoszyk({ nazwa: 'Ser', gramatura: '100g', cena_regularna: '5.99', cena_promocyjna: '3.99', typ_promocji: 'obniżka' }, 'lidl');
   assert.equal(odniesienie.cena_regularna, null);
   assert.ok(odniesienie.uwagi.includes('cena_odniesienia_nie_jest_regularna'));
+  // herbata: pole gramatury z masą jednej torebki nie jest ilością opakowania (migracja 20261128000100)
+  const herbata = obserwacjaTanszykoszyk({ nazwa: 'Herbatka ziołowa Herbapol', gramatura: '1.5g', cena_promocyjna: '5.31', typ_promocji: 'obniżka' }, 'dino');
+  assert.equal(herbata.ilosc, null);
+  const lipton = obserwacjaTanszykoszyk({ nazwa: 'HERBATA CZARNA LIPTON YL 92TB', gramatura: '2g', cena_promocyjna: '19.99', typ_promocji: 'obniżka' }, 'biedronka');
+  assert.deepEqual(lipton.ilosc, { value: 92, unit: 'szt' });
+  const dilmah = obserwacjaTanszykoszyk({ nazwa: 'Dilmah Earl Grey 2 g', gramatura: '2g', cena_promocyjna: '1.99', typ_promocji: 'obniżka' }, 'carrefour');
+  assert.deepEqual(dilmah.ilosc, { value: 2, unit: 'g' });
 });
 
 test('kodyzbiedry: EAN jest kluczem, datą ceny jest data wpisu w źródle, nie nasze pobranie', () => {

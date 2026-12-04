@@ -50,7 +50,10 @@ const dzien = iso => (/^\d{4}-\d{2}-\d{2}/.test(iso ?? '') ? iso.slice(0, 10) : 
 
 function bazowa(zrodlo, siec, klucz, w, { nazwa, marka = '', gramatura = '', ean = null, kategoria = '', zdjecie = '', link = '', jednostka = '' }) {
   // Ilość z nazwy ma pierwszeństwo: pole gramatury w źródle bywa sprzeczne z nazwą (np. nazwa 400 g, pole 500 g).
-  const ilosc_ = ilosc(nazwa) ?? ilosc(gramatura);
+  // Herbata: pole gramatury bywa masą jednej torebki („HERBATA LIPTON YL 92TB”, pole „2g”) - takiej wartości nie bierzemy.
+  const zNazwy = ilosc(nazwa);
+  let ilosc_ = zNazwy ?? ilosc(gramatura);
+  if (!zNazwy && ilosc_?.unit === 'g' && ilosc_.value < 5 && /herbat|(^|[^a-ząćęłńóśźż])(her|herb)([^a-ząćęłńóśźż]|$)/i.test(nazwa)) ilosc_ = null;
   return {
     zrodlo, siec, klucz_zrodla: `${zrodlo}:${siec}:${klucz}`,
     ean: ean && /^\d{8,14}$/.test(ean) ? ean : null,
@@ -108,12 +111,30 @@ export function obserwacjaTanszykoszyk(w, siec) {
   return o;
 }
 
+/** kodyzbiedry: nazwa z półki bywa ucięta („CHLEB BEZGLUT.KRÓL. SUPREME BALVITEN25” to 250 g, „KAWA ... Z MLEK.22” to 225 g).
+ *  Ilość z pełnej nazwy wpisu (nazwa_ogolna) bierzemy tylko wtedy, gdy nazwa z półki nie ma ilości, któraś jej liczba (min. 2 cyfry)
+ *  jest początkiem tej ilości i krótsza najwyżej o 1 cyfrę (25 -> 250, 400 -> 400), a obie nazwy mają wspólne słowo.
+ *  Pełna nazwa bywa wpisana do innego produktu (np. koc z nazwą pasty) - te warunki takie przypadki odrzucają (3.12.2026). */
+export function iloscZNazwyOgolnej(nazwa, ogolna) {
+  if (!ogolna || ilosc(nazwa)) return null;
+  const z = ilosc(ogolna);
+  if (!z || !['g', 'ml'].includes(z.unit) || z.value < 10 || z.value > 10000 || !Number.isInteger(z.value)) return null;
+  const wartosc = String(z.value);
+  const liczby = String(nazwa).match(/\d{2,}/g) ?? [];
+  if (!liczby.some(l => wartosc.startsWith(l) && wartosc.length - l.length <= 1)) return null;
+  const slowaPolki = ` ${normTekst(nazwa)}`;
+  const wspolne = normTekst(ogolna).split(' ').filter(s => s.length >= 4 && !/\d/.test(s)).some(s => slowaPolki.includes(` ${s.slice(0, 4)}`));
+  return wspolne ? z : null;
+}
+
 /** kodyzbiedry: katalog Biedronki po EAN (wpisy dodawane przez użytkowników serwisu).
  *  Datą ceny jest data aktualizacji wpisu, a gdy jej nie ma - data dodania wpisu w źródle (22.11.2026).
  *  Dzień naszego pobrania nie jest datą ceny: większość wpisów powstała miesiące wcześniej. Bez daty w źródle - brak daty. */
 export function obserwacjaKodyzbiedry(w) {
   const o = bazowa('kodyzbiedry', 'biedronka', `ean:${w.ean}`, w, { nazwa: w.nazwa, marka: w.marka, ean: w.ean,
     kategoria: w.kategorie_wszystkie || w.kategoria, zdjecie: w.zdjecie, link: w.link_zrodla, jednostka: '' });
+  const zPelnejNazwy = o.ilosc ? null : iloscZNazwyOgolnej(w.nazwa, w.nazwa_ogolna);
+  if (zPelnejNazwy) { o.ilosc = zPelnejNazwy; o.za_wage = null; o.uwagi.push('ilosc_z_nazwy_ogolnej'); }
   const kwota = cena(w.cena);
   if (kwota === null) { o.uwagi.push('brak_ceny'); return o; }
   const aktualizacja = dzien(w.aktualizacja_zrodla);

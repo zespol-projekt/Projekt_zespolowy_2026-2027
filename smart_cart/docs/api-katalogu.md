@@ -36,7 +36,7 @@ product: (id: number, signal: AbortSignal) => call<CatalogProduct>('rpc/catalog_
 | Pole | Znaczenie |
 |---|---|
 | `regular_price` | cena regularna **za 1 opakowanie** (dla produktów luzem: za `package.quantity`, zwykle 1000 g) |
-| `regular_price_status` | `prawdziwa` — potwierdzona w źródle; `brak` — brak ceny regularnej; `estymowana` — szacunek (nie jest używany w porównaniu) |
+| `regular_price_status` | `prawdziwa` — potwierdzona w źródle; `brak` — brak ceny regularnej; `estymowana` — szacunek albo stara cena odbiegająca od cen w innych sieciach (nie jest używana w porównaniu) |
 | `regular_price_observed_at` | data ceny ze źródła: antonka i tanszykoszyk — dzień obserwacji; kodyzbiedry (Biedronka) — data aktualizacji wpisu w katalogu źródła, a bez niej data dodania wpisu, więc cena może mieć kilka miesięcy; `wyliczona_z_promocji` — dzień obserwacji promocji, z której ją wyliczono; `null` — nieznana |
 | `price_source` | źródło ceny regularnej: `antonka`, `antonka_historia`, `tanszykoszyk`, `kodyzbiedry` albo `wyliczona_z_promocji` — cena regularna **wyliczona z ceny promocyjnej** (od 23.11.2026; status `prawdziwa`, liczy się w porównaniu; warto ją podpisać w UI, np. „cena wyliczona z promocji”) |
 | `promotion` | promocja ze źródła albo `null`: cena, typ, warunek, okres, zasięg, reguła; `applies_today: true` — promocja jest **naliczana automatycznie dziś** (porównanie koszyka ją uwzględnia); `false` — tylko informacja (niepotwierdzona, wygasła, złożony warunek) |
@@ -103,7 +103,7 @@ export type CatalogTypeItem = { kind: 'type'; type_id: number; group_id: null; p
   default_quantity: number; typical_package: number | null; product_count: number; offer_count: number; store_count: number;
   stores_with_price_today: number; price_from: PriceFrom | null; image_url: string | null;
   parent: { type_id: number; name: string } | null;   // smak: jego rodzaj nadrzędny („dowolny smak”)
-  subtype_count: number };                             // rodzaj nadrzędny: liczba smaków (0 = brak podziału)
+  subtype_count: number };                             // rodzaj nadrzędny: liczba podrodzajów z ofertami (0 = brak podziału); w catalog_type z p_store_id — z ofertami w tej sieci
 export type CatalogType = { version: 1; type: CatalogTypeItem & { path: CatalogPath | null; median_unit_price: number | null };
   subtypes: CatalogTypeItem[];   // smaki z ofertami (przy p_store_id: z ofertami w tej sieci), kolejno; pusta dla smaku i rodzaju bez podziału
   store_id: number | null; total: number; limit: number; offset: number;
@@ -153,6 +153,24 @@ Uwagi:
   - Smak (rodzaj podrzędny) jest pokazywany, gdy pasuje nazwą albo gdy w wynikach jest jego rodzaj nadrzędny. Nie wystarczą jego produkty („truskawki” nie daje „Mus owocowy truskawkowy”).
   - Pełna nazwa smaku działa jak dotąd: „jogurt truskawkowy”, „chipsy paprykowe”.
   - Produkty bez rodzaju i wyszukiwanie bez rodzajów działają bez zmian.
+- **Od `…20261126000100_search_aliases.sql`** — synonimy i kolejność (kształt odpowiedzi bez zmian):
+  - Synonimy rodzajów: „jajka” → „Jaja rozmiar M / L”, „mleko roślinne” → napoje roślinne, „wieprzowina” → schab, karkówka…, „ser żółty” → Gouda, Edam…, „ser pleśniowy”, „kostka rosołowa” → bulion, „bułki” → kajzerka, „bakalie”, „kartofle”, „marchewka”, „pierś z kurczaka”, „masło extra”. Synonim pasuje, gdy wszystkie słowa zapytania są w nim i synonim nie ma więcej słów niż zapytanie („mleko roślinne” daje napoje roślinne, samo „mleko” nie).
+  - Podstawowe rodzaje wyżej: „mleko” → najpierw „Mleko UHT 3,2%”, „cukier” → „Cukier biały”, „jogurt” → „Jogurt naturalny”, „kurczak” → „Filet z piersi kurczaka”, „herbata” → „Herbata czarna ekspresowa”, „sok” → „Sok pomarańczowy 100%”.
+  - Smak bez własnego trafienia stoi za wszystkimi rodzajami nadrzędnymi: „jogurt” daje najpierw jogurt naturalny, owocowy, pitny i grecki, a smaki jogurtu owocowego potem. Zapytanie o smak („jogurt truskawkowy”) stawia go na początku jak dotąd. Od `…20261129000100` smak stoi tuż pod swoim rodzajem (punkt niżej).
+  - Nawias w nazwie rodzaju to przykłady: „jajka” nie zaczyna się od „Figurki czekoladowe (Mikołaj, zajączek, jajka)”, a „cytryna” od „Ptasie mleczko owocowe (malina, wiśnia, cytryna)”. Rodzaj trafiony tylko w nawiasie jest na końcu rodzajów („prince polo” nadal daje „Wafelek w czekoladzie (Prince Polo…)”).
+  - Każde słowo zapytania z co najmniej 5 literami może być początkiem dłuższego słowa (co najmniej 70% jego długości): „pierś z kurczaka” → „Filet z piersi kurczaka”, „filet z indyka”. „kasza” nie daje „kaszanki”.
+  - „do” i „dla” przed słowem oznaczają dodatek: „kurczak” nie daje „Przyprawa do kurczaka”.
+  - Produkty niespożywcze, które trafiły do produktów spożywczych (maszynki do golenia, woda po goleniu, zabawki, chemia), nie są już w katalogu.
+- **Od `…20261128000100_product_type_variants.sql`** — podrodzaje to nie tylko smaki: także marka napoju („Pepsi”, „Coca-Cola”, „Tiger”…), typ mąki („Mąka pszenna luksusowa typ 550”) i tłuszcz mleka bez laktozy. Kształt odpowiedzi bez zmian (`parent`, `subtype_count`, `subtypes`). „pepsi” daje rodzaj „Pepsi” z ofertami z 4 sieci i „Pepsi Zero / Max” z 5 (dotąd pojedyncze produkty z 1–2 sieci). `subtype_count` liczy tylko podrodzaje z ofertami i zgadza się z listą `subtypes` (także z filtrem sieci); dotąd „Żelki” miały „3 smaki”, a lista dwa.
+- **Od `…20261129000100_search_type_fixes.sql`** — kolejność i trafność (kształt odpowiedzi bez zmian):
+  - Smak / podrodzaj bez własnego, lepszego trafienia stoi tuż pod swoim rodzajem nadrzędnym (dotąd za wszystkimi rodzajami nadrzędnymi; przy „mleko” podrodzaje „Mleko bez laktozy 3,2%” i „1,5–2%” stały pod „Mleko w proszku” i wyglądały jak jego warianty). Pod rodzajem stoją najwyżej 4 popularne smaki (oferty w co najmniej 2 sieciach), reszta jest w `subtypes` na ekranie rodzaju. Przy 1–2 trafionych rodzajach nadrzędnych („jogurt pitny”) wszystkie popularne.
+  - „pepsi” daje „Pepsi”, „Pepsi Zero / Max” i „Pepsi, Mirinda lub 7UP (do wyboru)” zamiast ofert „PEPSI, PEPSI ZERO, MIRINDA, 7UP…” jako pojedynczych produktów; tak samo „coca cola”.
+  - „baton” daje też „Wafelek / baton waflowy w czekoladzie (Prince Polo, Grześki, KitKat…)” (nowa nazwa rodzaju), więc KitKaty nie są już osobnymi produktami pod batonami. Synonimy: „kit kat”, „zupka chińska”, „zupa chińska”, „ramen”, „dzik”, „groszek z marchewką”.
+- **Od `…20261130000100_search_subcategories.sql`**:
+  - Pojedynczy produkt (`kind: "product"`) ma pole `product_type`: `{type_id, name, parent: {type_id, name} | null}` albo `null` (produkt bez rodzaju). Także w `catalog_branch` i bez `p_with_types`. Wyszukiwarka pokazuje produkt osobno, gdy nazwa jego rodzaju nie pasuje do zapytania („Rogal 7 Days KAKAO” przy „kakao” jest w „Croissant z nadzieniem kakaowym”); aplikacja może dać przycisk „w rodzaju: …”.
+  - Rodzaj z podkategorii nazwanej zapytaniem, w którym pasuje choć jeden produkt, jest w wynikach (za rodzajami trafionymi nazwą): „przyprawa” → „Kurkuma”, „Cynamon”, „Majeranek”, „Ziele angielskie”…; „wędlina” → „Salami”, „Kiełbasa śląska”…; „bułka” → „Ciabatta / focaccia”. Wcześniej ich produkty były pojedynczymi pozycjami.
+  - Odmiana z 4-literowym rdzeniem dla słów z co najmniej 5 literami: „bułka” znajduje „Bułki do hamburgerów” i „Bułki do hot dogów”; słowo w nazwie najwyżej 5-literowe, więc „oliwa” nie daje „oliwek”, a „kasza” „kaszanki”. Skróty marek „MLEKOV.” i „Mlekoma” nie pasują do „mleko”.
+  - Średni czas 244 testowych zapytań wzrósł o ok. 10% (więcej rodzajów w wynikach).
 - Czas (lokalnie, ~13 tys. produktów): wyszukiwanie z rodzajami ok. 0,25–0,75 s (960 rodzajów ze smakami), gałąź ok. 0,1 s, `catalog_type` ok. 0,05 s, `compare_basket` 3 rodzaje × 5 sieci ok. 0,1 s.
 
 ## Błędy

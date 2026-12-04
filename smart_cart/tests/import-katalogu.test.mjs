@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { pozycjeZObserwacji, regulaPromocji, sqlImportu } from '../scripts/import/import-katalogu.mjs';
-import { obserwacjaAntonka, obserwacjaKodyzbiedry, obserwacjaTanszykoszyk } from '../scripts/import/zrodla.mjs';
+import { iloscZNazwyOgolnej, obserwacjaAntonka, obserwacjaKodyzbiedry, obserwacjaTanszykoszyk } from '../scripts/import/zrodla.mjs';
 
 const tanszy = (pola, siec = 'lidl') => obserwacjaTanszykoszyk({ id_zrodla: pola.id ?? 'x', link_zrodla: '/produkt/x', ostatnio_widziane: '2026-11-18T18:00:00Z',
   wazne_od: '2026-11-17', wazne_do: '2026-11-21', gramatura: '1l', ...pola }, siec);
@@ -65,6 +65,8 @@ test('SQL: tryb próbny kończy się ROLLBACK, teksty są bezpiecznie cytowane',
   assert.doesNotMatch(proba, /COMMIT;/);
   assert.match(proba, /O''Reilly/);
   assert.match(sqlImportu(pozycje, { tryb: 'zapis' }), /COMMIT;/);
+  // stare ceny oznaczane po imporcie tylko wtedy, gdy funkcja z migracji 20261130000300 jest w bazie
+  assert.match(proba, /to_regprocedure\('public\.mark_stale_offer_prices\(\)'\) IS NOT NULL/);
   assert.throws(() => sqlImportu(pozycje, { tryb: 'inny' }));
 });
 
@@ -98,6 +100,26 @@ test('rozszerzenie słownika: każda reguła ma produkt bazowy w migracji, alkoh
   assert.equal(produktBazowy('OCET Z WINA 500ml')?.kategoria, 'Tłuszcze i Przetwory');
   assert.equal(produktBazowy('NAPÓJ BEZALKOHOLOWY 0,5l')?.kategoria, 'Napoje');
   assert.equal(produktBazowy('Kupiec Fasola biała drobna 400 g')?.nazwa === 'Pozostały drób', false);
+});
+
+test('produkty niespożywcze z nazwy są pomijane (30.11.2026), a podobne spożywcze nie', async () => {
+  const { niespozywczaNazwa, produktBazowy } = await import('../scripts/import/slownik.mjs');
+  const { pozycjeZObserwacji } = await import('../scripts/import/import-katalogu.mjs');
+  for (const n of ['GILLETTE BLUE3 Maszynki do golenia różne rodzaje', 'Nivea MEN Sensitive Łagodząca woda po goleniu 100 ml', 'Chlebak',
+    'SADOER Maska na usta, maska do twarzy lub płatki pod oczy', 'Carrefour Targ Świeżości Goździki bukiet 40 cm 7 sztuk',
+    'Hot Wheels Monster Trucks Pojazd świecący w ciemności', 'Figurka Minecraft mini', 'Barbie Pop Reveal Owocowy Sok Chelsea',
+    'Silan Aromatherapy Magic Magnolia Płyn do zmiękczania tkanin 1012 ml', 'Dynia ozdobna kg', "Moller's Omega-3 Rybki malinowe, 36 żelek",
+    'Bokserki męskie z bawełną, 3 pary', 'Dziadek lub zestaw 2 dziadków do orzechów']) {
+    assert.equal(niespozywczaNazwa(n), true, n);
+    assert.equal(produktBazowy(n), null, n);
+  }
+  for (const n of ['DESER MONTE BARBIE/ HOT WHEELS 125 G', 'Figurka Mikołaj Milka', 'Figurka z niespodzianką Kinder', 'Kinder Joy Funko',
+    'Goździki', 'WINIARY Majonez dekoracyjny', 'Schweppes Tonik 1 l', 'LUBELLA Płatki Minecraft o smaku cynamonowym',
+    'Płatki owsiane górskie 500 g', 'Bulion w słoiku', 'Ręcznie lepione pierogi', 'Orzechy włoskie 200 g']) assert.equal(niespozywczaNazwa(n), false, n);
+  const { pozycje, pominiete } = pozycjeZObserwacji([
+    { siec: 'lidl', zrodlo: 'tanszykoszyk', nazwa: 'Chlebak', kategoria_zrodla: 'Pieczywo', cena_regularna: { kwota: 39.99, obserwacja: '2026-11-30' } }]);
+  assert.equal(pozycje.length, 0);
+  assert.equal(pominiete.niespozywcza_nazwa, 1);
 });
 
 test('piwo rozpoznane po marce nie trafia do bazy, a woda Żywiec Zdrój tak', async () => {
@@ -208,4 +230,17 @@ test('wyliczanie cen: wzory mechaniki promocji', async () => {
   assert.equal(zMechaniki(2, 'drugi za 5 zł'), null, 'druga sztuka droższa od ceny promocyjnej: brak wzoru');
   assert.equal(rodzajPromocji('przy zakupie 3'), 'przy_zakupie');
   assert.equal(rodzajPromocji('Supercena'), 'jednostkowa');
+});
+
+test('kodyzbiedry: ilość z pełnej nazwy wpisu, gdy nazwa z półki jest ucięta', () => {
+  assert.deepEqual(iloscZNazwyOgolnej('CHLEB BEZGLUT.KRÓL. SUPREME BALVITEN25', 'Balviten Chleb królewski ciemny 250 g'), { value: 250, unit: 'g' });
+  assert.deepEqual(iloscZNazwyOgolnej('CHLEB FITNESS STYLE ŚLI/ŻUR MIX 360/39', 'Chleb Fitness Style Śliwka Żurawina Mix 360g Biedronka'), { value: 360, unit: 'g' });
+  // pełna nazwa innego produktu, inna liczba, towar na wagę, ilość już w nazwie z półki - bez zmian
+  assert.equal(iloscZNazwyOgolnej('KOC FLANELOWY 130X160', 'Kuljanka Pasta Paprykowa Łagodna 160g'), null);
+  assert.equal(iloscZNazwyOgolnej('ZIELNIK POLSKI RUMIANEK 40TB', 'Herbapol Zielnik Polski Herbatka ziołowa rumianek 60 g (40 x 1,5 g)'), null);
+  assert.equal(iloscZNazwyOgolnej('ŚWIEŻE UDO Z KURCZAKA kg', 'Biedronka Świeże udo z kurczaka na wagę około 1 kg'), null);
+  assert.equal(iloscZNazwyOgolnej('Mleko UHT 1 l', 'Mleko UHT 2 l'), null);
+  const o = obserwacjaKodyzbiedry({ ean: '5907653102592', nazwa: 'CHLEB BEZGLUT.KRÓL. SUPREME BALVITEN25', nazwa_ogolna: 'Balviten Chleb królewski ciemny 250 g',
+    cena: '4.99', utworzono_zrodlo: '2026-02-17' });
+  assert.deepEqual([o.ilosc?.value, o.ilosc?.unit, o.uwagi.includes('ilosc_z_nazwy_ogolnej')], [250, 'g', true]);
 });

@@ -39,7 +39,7 @@ const REGULY = [...SLOWNIK.reguly, ...ROZSZERZENIE].map(r => ({
 /** Zwraca { nazwa, kategoria } produktu bazowego albo null, gdy nazwa nie pasuje do żadnej reguły. */
 export function produktBazowy(nazwaProduktu) {
   const n = String(nazwaProduktu ?? '').trim();
-  if (!n || CZARNA_LISTA.test(n) || DODATKOWE_WYKLUCZENIA.test(n) || (ALKOHOL.test(n) && !OCET.test(n))) return null;
+  if (!n || CZARNA_LISTA.test(n) || DODATKOWE_WYKLUCZENIA.test(n) || niespozywczaNazwa(n) || (ALKOHOL.test(n) && !OCET.test(n))) return null;
   for (const r of REGULY) {
     if (r.kategoria === 'Warzywa i Owoce' && r.nazwa !== SLOWNIK.wyjatek_swieze && PRZETWORZONE.test(n)) continue;
     if (r.exc && r.exc.test(n)) continue;
@@ -51,6 +51,18 @@ export function produktBazowy(nazwaProduktu) {
   }
   return null;
 }
+
+// Produkty niespożywcze, które źródła wrzucają do kategorii spożywczych (30.11.2026): maszynki do golenia w wędlinach,
+// kosmetyki, chemia, zabawki, kwiaty, naczynia. Pomijane w imporcie z osobnym powodem ("niespozywcza_nazwa").
+// Ten sam zakres w SQL: migracja 20261130000200_non_food_cleanup.sql (przeniesienie już zapisanych produktów).
+const NIESPOZYWCZE_NAZWY = wyrazenie(String.raw`\b(gillette|wilkinson|polsilver|bic|golen\w*|żyletk\w*|maszynk\w* (jednorazow\w*|do golenia)|wkład\w* (wymienn\w*|do maszynki)|ostrza wymienne|nivea|garnier|bielenda|pantene|gliss|wella|old spice|hiskin|slim extreme|płatki (pod oczy|na tkaninie|redukujące)|maska (upiększająca|na usta|do twarzy|do włosów)|lakier do włosów|akcesoriami do włosów|tonik (dla cery|do twarzy|w mgiełce|zwężający|matujący|przeciw\w*)|wkładki higieniczne|podpaski|ręcznik|płyn do (zmiękczania|usuwania)|płyn uniwersalny|cillit bang|ajax|silan|spray zero|pop reveal|polly pocket|littlest pet shop|my little pony|jurassic world|magic box|monster truck\w*|lalka|minifigurk\w*|figurka (podstawowa|kolekcjonerska|tekstylna|led|domek|z akcesoriami)|zestaw do zabawy|kalendarz przygód|kalendarz adwentowy (z akcesoriami|z ludzikami|hiskin|pok[eé]mon)|choinka led|czapka mikołaja|mikołaj stojący|dynia ozdobna|bukiet go[zź]dzik\w*|go[zź]dziki bukiet|kwiat (bukiet|kompozycja)|monstera|szklanka do|bulionówka|chlebak|torba na cukierki|pokarm dla ryb|herbitussin|moller'?s|zakreślacz|wader|aqua gelz|galaretka kąpielowa|bruno banani|bokserk\w*|dziad\S* do orzechów)\b`);
+// Marki zabawek: niespożywcze tylko bez słowa o jedzeniu i bez gramatury („DESER MONTE BARBIE/HOT WHEELS 125 G” zostaje).
+const ZABAWKI = wyrazenie(String.raw`\b(hot wheels|barbie|minecraft|pok[eé]mon|psi patrol|paw patrol|funko|figurka|figurki)\b`);
+const JEDZENIE = wyrazenie(String.raw`\b(sok|napój|nap|deser|lody|jogurt|makaron|płatki|ciast\w*|kakao|dżem\w*|żelki|lizak\w*|posypka|lukier|syrop|mus|ser|kanapka|babeczk\w*|czekolad\w*|cukierk\w*|krówk\w*|baton\w*|pralin\w*|pomarańcze|mandarynki|herbat\w*|kawa|karm\.?|nadz\.?|mikołaj\w*|zając|renifer|elf|bunny|kinder|goplana|milka|wedel|lindt|merci|deliss|inco|wolność|zozole|magnetic|mieszko)\b|\d\s*(g|kg|ml|l)\b`);
+export const niespozywczaNazwa = nazwa => {
+  const n = String(nazwa ?? '');
+  return NIESPOZYWCZE_NAZWY.test(n) || (ZABAWKI.test(n) && !JEDZENIE.test(n));
+};
 
 export const ZRODLO_SLOWNIKA = { plik: SLOWNIK.zrodlo, sha256: SLOWNIK.sha256, reguly: REGULY.length, rozszerzenie: ROZSZERZENIE.length };
 
