@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SMARTCART – testowa porównywarka</title>
+<link rel="stylesheet" href="styl.css">
+</head>
+<body>
+<header>
+  <h1>SMARTCART <span>testowa porównywarka</span> <span id="znacznikBazy" class="znacznik-bazy" hidden></span></h1>
+  <div id="konto" hidden>
+    <span id="kontoEmail"></span>
+    <button id="wyloguj" class="drugorzedny">Wyloguj</button>
+  </div>
+</header>
+
+<main id="ekranLogowania" class="karta waska" hidden>
+  <h2>Logowanie</h2>
+  <p class="opis">Konto z potwierdzonym adresem email (to samo co w aplikacji). Prototyp tylko czyta dane z bazy.</p>
+  <form id="formLogowania">
+    <label>Baza<select id="polBaza"></select></label>
+    <label>Adres projektu<input id="polUrl" type="url" required></label>
+    <label>Klucz publiczny (sb_publishable_…)<input id="polKlucz" type="text" required autocomplete="off"></label>
+    <label>Email<input id="polEmail" type="email" required autocomplete="username"></label>
+    <label>Hasło<input id="polHaslo" type="password" required autocomplete="current-password"></label>
+    <button type="submit">Zaloguj</button>
+    <p id="bladLogowania" class="blad" hidden></p>
+  </form>
+</main>
+
+<div id="aplikacja" hidden>
+  <aside id="drzewo" class="karta">
+    <h2>Kategorie</h2>
+    <div id="drzewoLista" class="ladowanie">Ładowanie…</div>
+  </aside>
+
+  <section id="srodek">
+    <div class="karta wyszukiwarka">
+      <input id="szukaj" type="search" placeholder="Szukaj produktu, np. mleko 3,2% bez laktozy" autocomplete="off">
+      <span id="szukajInfo" class="opis"></span>
+      <label class="przelacznik" title="Wyszukiwarka i gałęzie pokazują rodzaje produktów (porównanie najtańszego produktu rodzaju w każdej sieci). Wymaga migracji rodzajów w bazie."><input id="trybRodzaje" type="checkbox" checked> rodzaje produktów</label>
+    </div>
+    <div id="lista" class="karta">
+      <p class="opis">Wybierz podkategorię z lewej albo wpisz nazwę produktu.</p>
+    </div>
+  </section>
+
+  <aside id="koszyk" class="karta">
+    <h2>Koszyk <span id="koszykLicznik" class="znaczek">0</span></h2>
+    <div id="koszykLista"><p class="opis">Pusty. Dodaj produkty z listy.</p></div>
+    <button id="porownaj" disabled>Porównaj sieci</button>
+    <button id="wyczysc" class="drugorzedny" disabled>Wyczyść</button>
+  </aside>
+</div>
+
+<dialog id="okno">
+  <div class="okno-naglowek">
+    <h2 id="oknoTytul"></h2>
+    <button id="oknoZamknij" class="drugorzedny" aria-label="Zamknij">✕</button>
+  </div>
+  <div id="oknoTresc"></div>
+</dialog>
+
+<script src="konfiguracja.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
