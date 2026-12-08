@@ -102,10 +102,14 @@ wklej pełną zawartość odpowiednich plików do pola treści HTML i zapisz ka�
 | --- | --- | --- |
 | Confirm sign up | Potwierdź konto — SMARTCART | [confirm-signup.html](../supabase/email-templates/confirm-signup.html) |
 | Reset password | Reset hasła — SMARTCART | [reset-password.html](../supabase/email-templates/reset-password.html) |
+| Change email address | Potwierdź zmianę adresu email — SMARTCART | [email-change.html](../supabase/email-templates/email-change.html) |
 
 Zachowaj dokładnie `{{ .Token }}` — Supabase zastąpi to prawdziwym kodem. Kodów
 nie wpisujemy ręcznie do szablonów. Te procesy nie wymagają linku otwierającego
-Expo Go. Szablony lokalne są kopiami do wklejenia; nie są automatycznie wdrażane.
+Expo Go. Lokalny `supabase/config.toml` podłącza szablon zmiany adresu email do lokalnego Auth.
+W projekcie hostowanym zapisz szablon w panelu i sprawdź opcję **Secure Email Change** oraz długość kodu (6 cyfr) w ustawieniach dostawcy Email.
+Przed udostępnieniem formularza potwierdź na koncie testowym doręczenie obu kodów oraz to, że pojedynczy kod pozostawia dotychczasowy adres konta.
+Po obu kodach zaloguj się nowym adresem i sprawdź listy oraz ulubione tego samego konta.
 Podgląd HTML pozwala sprawdzić wygląd, ale nie potwierdza rzeczywistego doręczenia.
 [Zmienne i edycja szablonów](https://supabase.com/docs/guides/auth/auth-email-templates).
 

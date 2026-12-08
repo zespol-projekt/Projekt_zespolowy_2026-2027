@@ -20,8 +20,22 @@ export const sessionStorage = createSessionStorage(
 export const passwordRequests = createPasswordRequests(createTimeoutFetch());
 
 let client: SupabaseClient | undefined;
+let emailVerificationClient: SupabaseClient | undefined;
 
-/** Jeden klient dla modułu auth. Formularze korzystają z operacji, nie z SDK. */
+/** Weryfikacja OTP może zwrócić sesję. Sprawdzamy ją przed zapisaniem w sesji aplikacji. */
+export function getEmailVerificationClient(): SupabaseClient | null {
+  if (emailVerificationClient) return emailVerificationClient;
+  const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
+  const key = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  if (!url || !key || !getSupabase()) return null;
+  emailVerificationClient = createClient(url, key, {
+    global: { fetch: passwordRequests.fetch },
+    auth: { storageKey: `${storageKey}-email-verification`, persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  });
+  return emailVerificationClient;
+}
+
+/** Klient przechowujący sesję aplikacji. */
 export function getSupabase(): SupabaseClient | null {
   if (client) return client;
 

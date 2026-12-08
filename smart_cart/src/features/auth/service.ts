@@ -1,10 +1,11 @@
 import type { Session, SupabaseClient, User } from '@supabase/supabase-js';
 import { failure, mapAuthError } from './errors.ts';
-import type { AuthActions, AuthResult, AuthSessionAccess, AuthState, AuthUser, SignInResult, SignupVerificationResult } from './types.ts';
+import type { AuthActions, AuthResult, AuthSessionAccess, AuthState, AuthUser, EmailChangeAddresses, EmailChangeSide, EmailChangeVerification, SignInResult, SignupVerificationResult } from './types.ts';
 
 type AuthClient = SupabaseClient['auth'];
 type ServiceOptions = {
   passwordRequests?: { run<T>(signal: AbortSignal, operation: () => Promise<T>): Promise<T> };
+  getEmailVerifier?: () => Pick<AuthClient, 'verifyOtp'> | null;
   storage?: {
     beginRecovery(): Promise<void>;
     endRecovery(): void;
@@ -71,6 +72,8 @@ export function createAuthService(getAuth: () => AuthClient | null, options: Ser
   let refreshing: { key: string; promise: Promise<AuthResult<string>> } | null = null;
   let passwordAbort: AbortController | null = null;
   let passwordChallenge: { key: string; sentAt: number } | null = null;
+  let emailChange: (EmailChangeAddresses & { key: string; sentAt: number; confirmed: EmailChangeSide | null }) | null = null;
+  let verifyingEmail: { userId: string; newEmail: string; sessionReceived: boolean } | null = null;
   const listeners = new Set<() => void>();
 
   function publish(next: AuthState, operationRevision: number, session?: Session) {
@@ -86,6 +89,7 @@ export function createAuthService(getAuth: () => AuthClient | null, options: Ser
       if (sessionKey === null || nextIdentity !== identity) sessionKey = String(++sessionGeneration);
       identity = nextIdentity;
     }
+    if (previousKey !== sessionKey) emailChange = null;
     // Token nie jest częścią snapshotu UI; sam refresh nie renderuje ekranów ponownie.
     const stateChanged = JSON.stringify(state) !== JSON.stringify(next);
     if (!stateChanged && previousKey === sessionKey) return;
@@ -212,6 +216,12 @@ export function createAuthService(getAuth: () => AuthClient | null, options: Ser
               if (closing > 0) return;
               // Callback nigdy nie czeka na SDK; payload może pochodzić ze starej karty.
               if (event === 'INITIAL_SESSION') return;
+              // Ostatni kod zwraca nową sesję. Sprawdzamy ją w operacji, która wysłała kod.
+              if (event === 'SIGNED_IN' && verifyingEmail && session?.user.id === verifyingEmail.userId &&
+                session.user.email === verifyingEmail.newEmail) {
+                verifyingEmail.sessionReceived = true;
+                return;
+              }
               if (sessionKey !== null && (event === 'SIGNED_OUT' || event === 'PASSWORD_RECOVERY' ||
                 (session && sessionIdentity(session) !== identity))) {
                 publish({ status: 'initializing' }, revision);
@@ -409,6 +419,87 @@ export function createAuthService(getAuth: () => AuthClient | null, options: Ser
         } finally {
           signal?.removeEventListener('abort', abort);
           if (passwordAbort === controller) passwordAbort = null;
+        }
+      });
+    },
+
+    requestEmailChange(value, signal) {
+      const newEmail = normalizeEmail(value);
+      return runWithSession(async (auth, current, key) => {
+        if (signal?.aborted) return failure('cancelled');
+        if (!validEmail(newEmail) || newEmail.length > 255) return failure('invalid_email');
+        const before = await currentSession(auth, current, key);
+        if (!before.ok) return before;
+        if (signal?.aborted) return failure('cancelled');
+        const currentEmail = normalizeEmail(before.data.user.email ?? '');
+        if (newEmail === currentEmail) return failure('invalid_email', 'Podaj adres inny niż obecny adres konta.');
+        if (emailChange?.key === key && Date.now() - emailChange.sentAt < authPolicy.resendIntervalSeconds * 1000) {
+          return failure('rate_limited');
+        }
+        try {
+          const { error } = await auth.updateUser({ email: newEmail });
+          if (current !== revision || sessionKey !== key) return failure('cancelled');
+          if (error) return { ok: false, error: mapAuthError(error) };
+          emailChange = { key, currentEmail, newEmail, sentAt: Date.now(), confirmed: null };
+          return signal?.aborted ? failure('cancelled') : success({ currentEmail, newEmail });
+        } catch (error) { return { ok: false, error: mapAuthError(error) }; }
+      });
+    },
+
+    verifyEmailChangeCode(side, code, signal) {
+      return runWithSession<EmailChangeVerification>(async (auth, current, key) => {
+        if (signal?.aborted) return failure('cancelled');
+        if (!validCode(code)) return failure('invalid_or_expired_code', 'Wpisz 6-cyfrowy kod z wiadomości email.');
+        const change = emailChange;
+        if (change?.key !== key) return failure('invalid_or_expired_code', 'Najpierw wyślij kody zmiany adresu email.');
+        if (change.confirmed === side) return success({ status: 'pending' });
+        const before = await currentSession(auth, current, key);
+        if (!before.ok) return before;
+        if (signal?.aborted) return failure('cancelled');
+        const userId = before.data.user.id;
+        const verifier = options.getEmailVerifier?.();
+        if (!verifier) return failure('configuration_error');
+        const email = side === 'current' ? change.currentEmail : change.newEmail;
+        const verification = { userId, newEmail: change.newEmail, sessionReceived: false };
+        try {
+          const { data, error } = await verifier.verifyOtp({ type: 'email_change', email, token: code });
+          if (current !== revision || sessionKey !== key) return failure('cancelled');
+          if (error?.status === 403 && !error.code) return failure('invalid_or_expired_code');
+          if (error) return { ok: false, error: mapAuthError(error) };
+          if (!data.session && !data.user && change.confirmed === null) {
+            change.confirmed = side;
+            return signal?.aborted ? failure('cancelled') : success({ status: 'pending' });
+          }
+          // Zaktualizowany adres w tym samym koncie musi być potwierdzony przez Auth.
+          const session = data.session;
+          if (change.confirmed === null || !session || session.user.id !== userId || session.user.email !== change.newEmail) {
+            return failure('configuration_error');
+          }
+          const stillActive = await currentSession(auth, current, key);
+          if (!stillActive.ok) return stillActive;
+          // Serwer zmienił już adres. Odśwież sesję także po opuszczeniu formularza.
+          verifyingEmail = verification;
+          const checked = await auth.setSession({ access_token: session.access_token, refresh_token: session.refresh_token });
+          if (checked.data.session) verification.sessionReceived = true;
+          const latest = await auth.getSession();
+          if (current !== revision || sessionKey !== key) return failure('cancelled');
+          if (checked.error) return { ok: false, error: mapAuthError(checked.error) };
+          const user = confirmedUser(checked.data.user);
+          if (user?.id !== userId || user.email !== change.newEmail) return failure('configuration_error');
+          if (latest.error) return { ok: false, error: mapAuthError(latest.error) };
+          if (!checked.data.session || latest.data.session?.access_token !== checked.data.session.access_token) return failure('cancelled');
+          // Zachowaj klucz logicznego logowania dla zweryfikowanej zmiany w tym samym koncie.
+          identity = sessionIdentity(checked.data.session);
+          passwordChallenge = null;
+          emailChange = null;
+          publish({ status: 'signedIn', user }, current, checked.data.session);
+          verification.sessionReceived = false;
+          return signal?.aborted ? failure('cancelled') : success({ status: 'changed', email: user.email });
+        } catch (error) {
+          return { ok: false, error: mapAuthError(error) };
+        } finally {
+          verifyingEmail = null;
+          if (verification.sessionReceived && current === revision && sessionKey === key) scheduleReconcile();
         }
       });
     },

@@ -5,6 +5,7 @@ const messages: Record<AuthErrorCode, string> = {
   invalid_reauthentication_code: 'Kod potwierdzenia jest nieprawidłowy lub wygasł. Wyślij nowy kod.',
   current_password_required: 'Ustawienia konta wymagają także obecnego hasła. Ta metoda zmiany jest niedostępna; skorzystaj z odzyskiwania hasła po wylogowaniu.',
   invalid_email: 'Podaj poprawny adres email.',
+  email_in_use: 'Ten adres email jest już przypisany do konta.',
   invalid_credentials: 'Nieprawidłowy email lub hasło.',
   weak_password: 'Hasło musi mieć co najmniej 8 znaków.',
   invalid_or_expired_code: 'Kod jest nieprawidłowy lub wygasł. Sprawdź najnowszą wiadomość albo wyślij nowy kod.',
@@ -44,6 +45,8 @@ export function mapAuthError(error: unknown): AuthError {
     mapped = 'invalid_credentials';
   } else if (code === 'email_address_invalid') {
     mapped = 'invalid_email';
+  } else if (code === 'email_exists') {
+    mapped = 'email_in_use';
   } else if (code === 'weak_password' || code === 'same_password') {
     mapped = 'weak_password';
   } else if (code === 'otp_expired' || code === 'otp_disabled') {

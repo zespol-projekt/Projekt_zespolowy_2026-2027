@@ -158,7 +158,7 @@ test('menu zamyka się Escape i tłem, zachowuje trasę i focus; motyw działa p
 test('nowe widoki są chronione, login zachowuje deep link i reload', async ({ page }) => {
   await mockMap(page, null);
   await page.route(`${AUTH_URL}/auth/v1/token?grant_type=password`, route => route.fulfill({ json: testSession() }));
-  for (const target of ['/help', '/rules', '/leaflets', '/leaflets/test-1?page=2', '/profile']) {
+  for (const target of ['/help', '/rules', '/leaflets', '/leaflets/test-1?page=2', '/profile', '/profile/change-email']) {
     await page.goto(target);
     await expect(page.getByRole('button', { name: 'Zaloguj się', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Otwórz menu' })).toBeHidden();
@@ -194,6 +194,87 @@ test('Profil: kod, walidacja, odpowiedź API i zachowana sesja', async ({ page }
   await expect(page.getByText('Hasło zostało zmienione. Pozostajesz zalogowany.')).toBeVisible();
   expect(saves).toBe(1);
   await expect(page.getByLabel('Nowe hasło', { exact: true })).toHaveCount(0);
+});
+
+test('Profil: osobny ekran zmiany email weryfikuje kody po kolei i zachowuje konto', async ({ page }) => {
+  await mockMap(page, null);
+  const original = testSession();
+  const updated = testSession('33333333-3333-4333-8333-333333333333');
+  updated.user.email = 'new-email@example.invalid';
+  let active = original;
+  const verified = new Set<string>();
+  await page.route(`${AUTH_URL}/auth/v1/token?grant_type=password`, route => {
+    expect(route.request().postDataJSON().email).toBe(active.user.email);
+    return route.fulfill({ json: active });
+  });
+  await page.route(`${AUTH_URL}/auth/v1/user`, route => {
+    if (route.request().method() === 'PUT') {
+      expect(route.request().postDataJSON().email).toBe(updated.user.email);
+      return route.fulfill({ json: { ...active.user, new_email: updated.user.email } });
+    }
+    return route.fulfill({ json: active.user });
+  });
+  await page.route(`${AUTH_URL}/auth/v1/verify`, route => {
+    const { email, token, type } = route.request().postDataJSON();
+    expect(type).toBe('email_change');
+    if (token !== (email === original.user.email ? '123456' : '654321')) {
+      return route.fulfill({ status: 403, json: { error_code: 'otp_expired' } });
+    }
+    verified.add(email);
+    if (verified.size === 1) return route.fulfill({ json: { msg: 'Continue with the other email', code: '200' } });
+    active = updated;
+    return route.fulfill({ json: updated });
+  });
+  const ownerOnly = async (route: import('@playwright/test').Route, rows: object[]) => {
+    const header = (await route.request().allHeaders()).authorization;
+    const token = header?.slice('Bearer '.length);
+    return route.fulfill({ json: token === original.access_token || token === updated.access_token ? rows : [] });
+  };
+  await page.route(`${AUTH_URL}/rest/v1/shopping_lists?**`, route => ownerOnly(route, [
+    { id: '00000000-0000-4000-8000-000000000001', name: 'Moja lista przed zmianą', updated_at: '2026-11-17T00:00:00Z' },
+  ]));
+  await page.route(`${AUTH_URL}/rest/v1/favorite_groups?**`, route => ownerOnly(route, [
+    { group_id: 7, group: { id: 7, name: 'Ulubiony ryż', unit: 'g' } },
+  ]));
+  async function signIn(email: string) {
+    await page.getByLabel('Email', { exact: true }).fill(email);
+    await page.getByLabel('Hasło', { exact: true }).fill('test-password');
+    await page.getByRole('button', { name: 'Zaloguj się', exact: true }).click();
+  }
+  await page.goto('/profile');
+  await signIn(original.user.email);
+  await page.getByRole('button', { name: 'Zmień adres email' }).click();
+  await expect(page).toHaveURL(/\/profile\/change-email$/);
+  await page.getByLabel('Nowy adres email').fill(' NEW-EMAIL@example.invalid ');
+  await page.getByRole('button', { name: 'Wyślij kody na oba adresy' }).click();
+  const currentCode = page.getByLabel('Kod z dotychczasowego adresu', { exact: true });
+  const newCode = page.getByLabel('Kod z nowego adresu', { exact: true });
+  await expect(page.getByRole('heading', { name: 'Krok 1 z 2 · Dotychczasowy email' })).toBeVisible();
+  await expect(newCode).toHaveCount(0);
+  await currentCode.fill('000000');
+  await page.getByRole('button', { name: 'Przejdź dalej' }).click();
+  await expect(page.getByText('Kod jest nieprawidłowy lub wygasł.', { exact: false })).toBeVisible();
+  await expect(newCode).toHaveCount(0);
+  await currentCode.fill('123456');
+  await page.getByRole('button', { name: 'Przejdź dalej' }).click();
+  await expect(page.getByRole('heading', { name: 'Krok 2 z 2 · Nowy email' })).toBeVisible();
+  await expect(currentCode).toHaveCount(0);
+  await expect(newCode).toHaveValue('');
+  expect(active.user.email).toBe(original.user.email);
+  await newCode.fill('654321');
+  await page.getByRole('button', { name: 'Potwierdź zmianę adresu' }).click();
+  await expect(page.getByText('Adres email został zmieniony na', { exact: false })).toBeVisible();
+  expect([...verified]).toEqual([original.user.email, updated.user.email]);
+  await page.getByRole('button', { name: 'Wróć do profilu' }).click();
+  await expect(page).toHaveURL(/\/profile$/);
+  await expect(page.getByText(updated.user.email, { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Wyloguj się', exact: true }).click();
+  await signIn(updated.user.email);
+  await page.getByRole('link', { name: 'Listy zakupów', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'Otwórz listę: Moja lista przed zmianą' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Ulubione', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Produkty i ceny: Ulubiony ryż' })).toBeVisible();
 });
 
 test('wylogowanie z menu pokazuje błąd także po przejściu do logowania', async ({ page }) => {
