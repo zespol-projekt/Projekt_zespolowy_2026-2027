@@ -190,7 +190,7 @@ test('podpowiedź i wpisana nazwa miejscowości pomijają ulicę o podobnej nazw
   const search = page.getByRole('textbox', { name: 'Miasto lub adres sklepu' });
   const searchFrame = search.locator('..');
   const suggestions = page.getByTestId('city-suggestions');
-  await expect(searchFrame).toHaveCSS('background-color', 'rgb(234, 234, 229)');
+  await expect(searchFrame).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   await expect(searchFrame).toHaveCSS('border-radius', '16px');
   await expect(searchFrame).toHaveCSS('min-height', '52px');
   await expect(search).toHaveCSS('font-size', '16px');
@@ -199,7 +199,7 @@ test('podpowiedź i wpisana nazwa miejscowości pomijają ulicę o podobnej nazw
   await expect(search).toHaveCSS('outline-style', 'none');
   await expect(search).toHaveCSS('border-top-width', '0px');
   await expect(search).toHaveCSS('box-shadow', 'none');
-  await expect(searchFrame).toHaveCSS('border-top-width', '0px');
+  await expect(searchFrame).toHaveCSS('border-top-width', '1px');
   await expect(searchFrame).toHaveCSS('box-shadow', 'none');
   await search.fill('B');
   await expect(suggestions).toBeHidden();
