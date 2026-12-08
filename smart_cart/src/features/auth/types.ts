@@ -6,6 +6,7 @@ export type AuthUser = {
 // Kody aplikacji; implementacja mapuje na nie błędy Supabase.
 export type AuthErrorCode =
   | 'invalid_email'
+  | 'email_in_use'
   | 'invalid_credentials'
   | 'weak_password'
   | 'reauthentication_required'
@@ -46,6 +47,10 @@ export type SignupVerificationResult =
   | { status: 'signedIn' }
   | { status: 'signInRequired' };
 
+export type EmailChangeSide = 'current' | 'new';
+export type EmailChangeAddresses = { currentEmail: string; newEmail: string };
+export type EmailChangeVerification = { status: 'pending' } | { status: 'changed'; email: string };
+
 export interface AuthActions {
   signUp(email: string, password: string): Promise<AuthResult<SignupPending>>;
   verifySignupCode(email: string, code: string): Promise<AuthResult<SignupVerificationResult>>;
@@ -56,6 +61,8 @@ export interface AuthActions {
   setNewPassword(password: string): Promise<AuthResult>;
   sendPasswordChangeCode(signal?: AbortSignal): Promise<AuthResult>;
   changePassword(password: string, nonce: string, signal?: AbortSignal): Promise<AuthResult>;
+  requestEmailChange(email: string, signal?: AbortSignal): Promise<AuthResult<EmailChangeAddresses>>;
+  verifyEmailChangeCode(side: EmailChangeSide, code: string, signal?: AbortSignal): Promise<AuthResult<EmailChangeVerification>>;
   signOut(): Promise<AuthResult>;
   cancelOperation(): Promise<AuthResult>;
   retrySession(): Promise<AuthResult>;

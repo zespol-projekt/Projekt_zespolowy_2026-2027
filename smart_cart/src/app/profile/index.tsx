@@ -52,13 +52,13 @@ function Profile() {
   }
   return <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
     <Screen title="Mój profil">
-      <View style={[ui.card, { flexDirection: 'row', alignItems: 'center' }]}>
+      {auth.state.status === 'signedIn' && <View style={[ui.card, { flexDirection: 'row', alignItems: 'center' }]}>
         <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
           <Text style={ui.muted}>Email</Text>
-          <Text selectable style={ui.heading}>{auth.state.status === 'signedIn' ? auth.state.user.email : ''}</Text>
+          <Text selectable style={ui.heading}>{auth.state.user.email}</Text>
         </View>
-        <Button secondary title="Zmień" disabled />
-      </View>
+        <Button secondary title="Zmień adres email" onPress={() => router.push('/profile/change-email')} />
+      </View>}
       <Button secondary title="Ulubione" onPress={() => router.navigate('/favorites')}
         icon={<SymbolView name={{ ios: 'heart', android: 'favorite_border', web: 'favorite_border' }} size={20} tintColor={colors.link} />} />
       <Button secondary title="Listy zakupów" onPress={() => router.navigate('/shopping-lists')}

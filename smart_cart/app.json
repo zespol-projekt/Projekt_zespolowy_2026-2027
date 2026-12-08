@@ -44,6 +44,8 @@
           "imageWidth": 76
         }
       ],
+      "expo-status-bar",
+      "expo-web-browser",
       "expo-sharing"
     ],
     "experiments": {

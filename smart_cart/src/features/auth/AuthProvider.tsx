@@ -23,6 +23,8 @@ export function AuthProvider({ children }: PropsWithChildren) {
     verifyPasswordResetCode: authService.verifyPasswordResetCode,
     sendPasswordChangeCode: authService.sendPasswordChangeCode,
     changePassword: authService.changePassword,
+    requestEmailChange: authService.requestEmailChange,
+    verifyEmailChangeCode: authService.verifyEmailChangeCode,
     setNewPassword: authService.setNewPassword,
     signOut: async () => {
       clearDestination(); setAccountNotice(null);
