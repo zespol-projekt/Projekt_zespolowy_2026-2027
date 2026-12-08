@@ -63,6 +63,7 @@ function Profile() {
         icon={<SymbolView name={{ ios: 'heart', android: 'favorite_border', web: 'favorite_border' }} size={20} tintColor={colors.link} />} />
       <Button secondary title="Listy zakupów" onPress={() => router.navigate('/shopping-lists')}
         icon={<SymbolView name={checklistIcon} size={20} tintColor={colors.link} />} />
+      <Button secondary title="Moje zgłoszenia" onPress={() => router.navigate('/my-price-reports')} />
       {!editing ? <Button title="Zmień hasło" onPress={() => { setEditing(true); setMessage(null); }}
         icon={<SymbolView name={{ ios: 'lock', android: 'lock', web: 'lock' }} size={20} tintColor={colors.onPrimary} />} /> : <View style={ui.card}>
         <Text style={ui.heading}>Zmiana hasła</Text>

@@ -1,9 +1,11 @@
+import { router } from 'expo-router';
 import { ActivityIndicator, Image, Text, View } from 'react-native';
 import { Notice, useUI } from '@/components/ui/Controls';
 import { amount, money } from './types';
 import type { CatalogOffer, CatalogProduct } from './catalogV1';
 import { priceDateLabel } from './catalogPresentation';
 import { CatalogButton } from './CatalogControls';
+import { CHAINS, type Chain } from '@/features/stores/model';
 
 export function ProductImage({ name, url }: { name: string; url: string | null }) {
   return url && /^https:\/\//i.test(url)
@@ -31,6 +33,10 @@ function OfferPrice({ offer, product }: { offer: CatalogOffer; product: CatalogP
       {offer.promotion.requires_activation && <Notice>Wymaga aktywacji kuponu w aplikacji sklepu.</Notice>}
       {offer.promotion.requires_card && <Text style={ui.muted}>Wymaga karty lub aplikacji sieci.</Text>}
     </>}
+    {CHAINS.includes(offer.store.slug as Chain) && <CatalogButton title={`Zgłoś błędną cenę: ${offer.store.name}`}
+      label="Zgłoś błędną cenę" secondary onPress={() => router.push({
+        pathname: '/price-reports', params: { mode: 'correction', productId: product.product_id, chain: offer.store.slug },
+      })} />}
   </View>;
 }
 

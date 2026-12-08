@@ -35,9 +35,18 @@ function HomeContent() {
 
   return <View testID="home-grid" style={[styles.screen, compact && styles.compactScreen, dense && styles.denseScreen]}
     onLayout={({ nativeEvent: { layout } }) => setSize({ width: layout.width, height: layout.height })}>
-    <SearchField submit={submit} submitLabel="Szukaj produktów"
-      placeholder="Szukaj produktów..." accessibilityLabel="Szukaj produktów" autoCapitalize="none"
-      value={query} onChangeText={setQuery} />
+    <View style={styles.searchRow}>
+      <SearchField submit={submit} submitLabel="Szukaj produktów" containerStyle={styles.column}
+        placeholder="Szukaj produktów..." accessibilityLabel="Szukaj produktów" autoCapitalize="none"
+        value={query} onChangeText={setQuery} />
+      <Link href="/price-reports" asChild>
+        <Pressable accessibilityRole="link" accessibilityLabel="Dodaj paragon"
+          style={StyleSheet.flatten([styles.receiptLink, { backgroundColor: colors.secondary, borderColor: colors.border }])}>
+          <SymbolView name={{ ios: 'doc.text', android: 'receipt_long', web: 'receipt_long' }} size={17} tintColor={colors.link} />
+          <Text style={[styles.receiptText, { color: colors.link }]}>Dodaj paragon</Text>
+        </Pressable>
+      </Link>
+    </View>
     <View style={[styles.body, compact && styles.compactBody, wide && styles.wideBody, roomy && styles.roomyBody]}>
       <View style={[styles.shortcuts, compact && styles.compactBody, wide && styles.column]}>
         <Link href="/shopping-lists" asChild>
@@ -168,6 +177,9 @@ function LeafletRail({ compact, roomy }: { compact: boolean; roomy: boolean }) {
 }
 
 const styles = StyleSheet.create({
+  searchRow: { flexDirection: 'row', gap: 8, alignItems: 'stretch' },
+  receiptLink: { minWidth: 74, minHeight: 44, padding: 5, gap: 2, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderRadius: 12 },
+  receiptText: { fontSize: 11, fontWeight: '700' },
   screen: { flex: 1, minHeight: 0, paddingHorizontal: 20, paddingTop: 8, paddingBottom: CART_TAB_RISE, gap: 14 },
   compactScreen: { paddingTop: 4, gap: 6 },
   denseScreen: { paddingTop: 2, gap: 5 },
