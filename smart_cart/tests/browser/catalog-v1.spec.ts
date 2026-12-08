@@ -49,6 +49,20 @@ async function openMilk(page: Page) {
   await expect(page.getByRole('heading', { name: groupItem.name, exact: true })).toBeVisible();
 }
 
+test('szybka ilość dodaje potrzebną objętość, a wyszukiwanie można wyczyścić', async ({ page }, info) => {
+  const state = await setup(page);
+  await page.goto('/products?q=mleko', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: `Ustaw 2000 ml: ${groupItem.name}`, exact: true }).click();
+  await expect(page.getByRole('textbox', { name: `Potrzebna ilość: ${groupItem.name} (ml)` })).toHaveValue('2000');
+  await page.getByRole('button', { name: `Dodaj do listy: ${groupItem.name}`, exact: true }).click();
+  await expect.poll(() => state.saved.length).toBe(1);
+  expect(state.saved[0]).toMatchObject({ p_quantity: 2000, p_unit: 'ml' });
+  await page.screenshot({ path: info.outputPath('search-add-mobile.png'), fullPage: true });
+  await page.getByRole('button', { name: 'Wyczyść wyszukiwanie', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Szukaj w całym katalogu' })).toHaveValue('');
+  await expect(page.getByRole('button', { name: 'Kategoria: Nabiał', exact: true })).toBeVisible();
+});
+
 test('dodawanie z zapisanej listy kieruje produkt do niej zamiast do aktywnego koszyka', async ({ page }) => {
   const state = await setup(page);
   const savedListId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -101,7 +115,7 @@ test('Home i Szukaj otwierają wspólny katalog, a motyw zachowuje wpisaną ilo�
   await expect(page.getByRole('heading', { name: groupItem.name, exact: true })).toHaveCSS('color', 'rgb(237, 244, 239)');
   await page.screenshot({ path: info.outputPath('catalog-dark.png'), fullPage: true });
   await page.getByRole('tab', { name: 'Ulubione', exact: true }).click();
-  await expect(page.getByRole('textbox', { name: 'Szukaj w Ulubionych' })).toBeVisible();
+  await expect(page.getByText('Trochę tu pusto. Wyszukaj produkt i dodaj go do ulubionych.', { exact: true })).toBeVisible();
   await page.getByRole('tab', { name: 'Szukaj', exact: true }).click();
   await expect(quantity).toHaveValue('750');
   await page.getByRole('button', { name: 'Otwórz menu' }).click();
@@ -143,6 +157,10 @@ test('karta katalogu mieści długą nazwę i duży tekst, a dodawanie działa z
   const quantity = page.getByRole('textbox', { name: `Potrzebna ilość: ${name} (ml)` });
   await quantity.focus();
   await page.keyboard.type('750');
+  // The three quick quantities are keyboard-accessible before the add action.
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
   const add = page.getByRole('button', { name: `Dodaj do listy: ${name}`, exact: true });
   await expect(add).toBeFocused();
@@ -154,7 +172,7 @@ test('karta katalogu mieści długą nazwę i duży tekst, a dodawanie działa z
   await page.screenshot({ path: testInfo.outputPath('catalog-large-text.png'), fullPage: true });
 });
 
-test('jednoelementowa grupa ładuje produkt raz, pozostawia wybór grupy i ukrywa datę Biedronki', async ({ page }) => {
+test('jednoelementowa grupa ładuje szczegóły na żądanie, pozostawia wybór grupy i ukrywa datę Biedronki', async ({ page }) => {
   const state = await setup(page);
   const item = { ...groupItem, unit: 'szt', default_quantity: 1, product_count: 1, price_from: null };
   await page.route(`${AUTH_URL}/rest/v1/rpc/catalog_search`, route => route.fulfill({ json: { version: 1, total: 1, limit: 30, offset: 0, items: [item] } }));
@@ -165,6 +183,7 @@ test('jednoelementowa grupa ładuje produkt raz, pozostawia wybór grupy i ukryw
       offers: group.products[0].offers.map(offer => ({ ...offer, price_source: 'kodyzbiedry', unit_price_today: null })) }] } });
   });
   await page.goto('/products?catalog=1&q=mleko');
+  await page.getByRole('button', { name: `Pokaż produkty: ${item.name}` }).click();
   await expect(page.getByRole('heading', { name: 'Marka A 1 l', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: `Pokaż produkty: ${item.name}` })).not.toBeVisible();
   await expect(page.getByText(/Nieznane opakowanie — porównanie cen niedostępne/)).toBeVisible();
@@ -218,9 +237,10 @@ test('drzewo, powrót, stronicowanie pełnych liczności i zachowanie wpisanej i
   expect(errors).toEqual([]);
 });
 
-test('pojedynczy produkt ma od razu ceny wielu sieci i dodaje konkretny produkt', async ({ page }) => {
+test('pojedynczy produkt rozwija ceny wielu sieci i dodaje konkretny produkt', async ({ page }) => {
   const state = await setup(page);
   await openMilk(page);
+  await page.getByRole('button', { name: `Pokaż produkty: ${singleItem.name}` }).click();
   await expect(page.getByRole('button', { name: `Pokaż produkty: ${singleItem.name}` })).not.toBeVisible();
   await expect(page.getByRole('heading', { name: singleItem.name, exact: true })).toHaveCount(1);
   await expect(page.getByRole('heading', { name: 'Sieć A', exact: true })).toBeVisible();

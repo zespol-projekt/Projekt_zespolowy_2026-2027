@@ -42,6 +42,8 @@ test('koszyk rozpoznaje daty cen w wycenie i propozycji, zachowując zgodność 
   await page.goto('/cart');
   await page.getByRole('link', { name: 'Porównaj ceny w sklepach' }).click();
   await expect(page.getByText('48,00 zł · Najtańszy pełny koszyk', { exact: true })).toBeVisible();
+  await expect(page.getByText('Kup 10 000 ml za 40,00 zł.', { exact: true })).not.toBeVisible();
+  await page.getByRole('button', { name: 'Pokaż szczegóły: Sieć testowa', exact: true }).click();
   for (const date of ['21.11.2026', '10.11.2026', '20.11.2026', '09.11.2026']) {
     await expect(page.getByText(`Cena widziana ${date}`, { exact: true })).toHaveCount(1);
   }
@@ -244,6 +246,7 @@ test('logowanie wraca do celu, jawne wylogowanie czyści cel', async ({ page }) 
   await expect(page).toHaveURL(/\/rules$/);
   await page.getByRole('button', { name: 'Otwórz menu' }).click();
   await page.getByRole('button', { name: 'Mój profil', exact: true }).click();
+  await expect(page.getByLabel('Menu SMARTCART', { exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Wyloguj się', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Zaloguj się', exact: true })).toBeVisible();
   await expect(page).toHaveURL(/\/$/);

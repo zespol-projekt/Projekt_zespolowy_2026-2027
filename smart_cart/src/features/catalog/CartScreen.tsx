@@ -11,6 +11,8 @@ import { checklistIcon } from '@/components/ui/shoppingIcons';
 import { chevron, ShoppingAction, ShoppingPage } from './ShoppingPage';
 import { OfferInfo } from './GroupDetails';
 import { EmptyProductGuide } from './EmptyProductGuide';
+import { ExportListPanel } from './ExportListPanel';
+import { CatalogButton } from './CatalogControls';
 import { priceDateLabel } from './catalogPresentation';
 import { amount, money, quantityHelp, quantityInput, type ComparisonItem, type ShoppingItem } from './types';
 
@@ -143,6 +145,7 @@ export function ComparisonScreen() {
 
 function CartDetails({ mode, listId }: { mode: 'edit' | 'compare'; listId?: string }) {
   const ui = useUI();
+  const [expandedStores, setExpandedStores] = useState<number[]>([]);
   const { colors } = useTheme();
   const shopping = useShopping();
   const selectedId = listId ?? shopping.activeId;
@@ -170,6 +173,8 @@ function CartDetails({ mode, listId }: { mode: 'edit' | 'compare'; listId?: stri
     {!active && !shopping.loading && !shopping.error && <ShoppingAction href="/shopping-lists" label="Otwórz listy zakupów" />}
     {items.loading && <ActivityIndicator accessibilityLabel="Wczytywanie listy" />}
     {items.error && <><Notice>{items.error}</Notice><Button secondary title="Ponów wczytywanie produktów" onPress={reloadItems} /></>}
+    {editing && active && <ExportListPanel key={active.id} name={active.name} items={items.data ?? []}
+      disabled={items.loading || !!items.error || shopping.loading || !!shopping.error} />}
     {active && !items.loading && !items.error && itemCount === 0 && (editing
       ? <EmptyProductGuide message="Wyszukaj produkty i dodaj je do listy." />
       : <>
@@ -189,11 +194,20 @@ function CartDetails({ mode, listId }: { mode: 'edit' | 'compare'; listId?: stri
       <Text style={ui.muted}>Ceny sieciowe nie potwierdzają ceny w konkretnej placówce. Zakładamy posiadanie kart sieci. Uwzględniamy wyłącznie potwierdzone ceny i promocje ogólne.</Text>
       {(comparison.loading || items.loading) && <ActivityIndicator accessibilityLabel="Przeliczanie koszyka" />}
       {comparison.error && <><Notice>{comparison.error}</Notice><Button title="Ponów porównanie" onPress={comparison.reload} /></>}
-      {!comparison.loading && !items.loading && !comparison.error && comparison.data?.stores.map(store => <View key={store.store_id} style={ui.card}>
+      {!comparison.loading && !items.loading && !comparison.error && [...(comparison.data?.stores ?? [])].sort((a, b) =>
+        Number(b.complete) - Number(a.complete) || (a.total_price ?? Infinity) - (b.total_price ?? Infinity)
+      ).map(store => <View key={store.store_id} style={ui.card}>
         <Text accessibilityRole="header" style={ui.title}>{store.store_name}</Text>
         {store.complete ? <Text style={ui.heading}>{money(store.total_price)}{store.total_price === minimum ? ' · Najtańszy pełny koszyk' : ''}</Text>
           : <Notice>Brak pełnej wyceny — {store.available_count}/{store.requested_count} pozycji. Ta sieć nie uczestniczy w rankingu najtańszego koszyka.</Notice>}
-        {store.items.map(row => <ComparedItem key={row.item_id} row={row} storeId={store.store_id} items={items.data ?? []} reload={items.reload} />)}
+        <Text style={ui.muted}>Wycenione pozycje: {store.available_count}/{store.requested_count}</Text>
+        {store.complete && minimum !== null && store.total_price !== null && store.total_price > minimum &&
+          <Text style={ui.text}>O {money(store.total_price - minimum)} więcej od najtańszego pełnego koszyka.</Text>}
+        <CatalogButton title={`${expandedStores.includes(store.store_id) ? 'Zwiń' : 'Pokaż'} szczegóły: ${store.store_name}`}
+          label={expandedStores.includes(store.store_id) ? 'Zwiń szczegóły' : store.complete ? 'Produkty i warunki promocji' : 'Pokaż brakujące produkty i szczegóły'}
+          expanded={expandedStores.includes(store.store_id)} onPress={() => setExpandedStores(ids => ids.includes(store.store_id)
+            ? ids.filter(id => id !== store.store_id) : [...ids, store.store_id])} />
+        {expandedStores.includes(store.store_id) && store.items.map(row => <ComparedItem key={row.item_id} row={row} storeId={store.store_id} items={items.data ?? []} reload={items.reload} />)}
       </View>)}
       {!comparison.loading && !comparison.error && minimum == null && <Notice>Żadna sieć nie ma kompletnej wyceny. Sprawdź brakujące produkty lub zmień pozycje listy.</Notice>}
     </>}
