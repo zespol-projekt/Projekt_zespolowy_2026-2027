@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { ActivityIndicator, Text, View } from 'react-native';
+import { ActivityIndicator, Keyboard, Text, View } from 'react-native';
 import { Field, Notice, Screen, useUI } from '@/components/ui/Controls';
 import { catalogApi } from './api';
 import { catalogV1Api } from './catalogV1Api';
@@ -52,7 +52,8 @@ function Catalog({ categorySlug, subcategorySlug, initialQuery, listId }: {
   return <Screen title="Katalog kategorii">
     <View>
       <Field label="Szukaj w całym katalogu" placeholder="Np. mleko 3,2% bez laktozy" value={query} autoCorrect={false} autoCapitalize="none"
-        onChangeText={value => { setQuery(value); setOffset(0); }} returnKeyType="search" />
+        onChangeText={value => { setQuery(value); setOffset(0); }} returnKeyType="search" onSubmitEditing={() => Keyboard.dismiss()} />
+      {!!query && <CatalogButton title="Wyczyść wyszukiwanie" onPress={() => { setQuery(''); setOffset(0); }} />}
     </View>
     <Text style={ui.muted}>{query.trim() ? 'Wyniki wyszukiwania w całym katalogu.' : ['Kategorie', category?.name, subcategory?.name].filter(Boolean).join(' → ')}</Text>
     <View style={ui.row}>

@@ -3,7 +3,7 @@ import { useTheme } from '@/features/theme/ThemeProvider';
 import type { ThemeColors } from '@/features/theme/palette';
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useMemo, useRef, useState, type ComponentRef, type FocusEvent as WebFocusEvent } from 'react';
-import { ActivityIndicator, Image, Keyboard, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, FlatList, Image, Keyboard, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import StoreMap from './StoreMap';
 import type { MapFocus } from './StoreMap.types';
 import { CHAIN_LOGOS, CHAIN_TILE_COLORS, CHAIN_TILE_RADIUS } from './chainLogos';
@@ -27,6 +27,7 @@ export default function StoresScreen() {
   const { location, requesting, message, locate, dismissMessage } = useMyLocation();
   const [chains, setChains] = useState<Chain[]>([...CHAINS]);
   const [query, setQuery] = useState('');
+  const [view, setView] = useState<'map' | 'list'>('map');
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const searchRow = useRef<ComponentRef<typeof View>>(null);
   const suggestionsList = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -36,6 +37,7 @@ export default function StoresScreen() {
   const [navigating, setNavigating] = useState(false);
   const search = useMemo(() => createStoreSearch(catalog?.stores ?? []), [catalog]);
   const filtered = useMemo(() => search.findStores(chains, query), [search, chains, query]);
+  const listStores = useMemo(() => location ? [...filtered].sort((a, b) => distanceMeters(a, location) - distanceMeters(b, location)) : filtered, [filtered, location]);
   const suggestions = suggestionsOpen ? search.suggestCities(query) : [];
   const selected = useMemo(() => filtered.find(s => s.id === selectedId) ?? null, [filtered, selectedId]);
   const counts = useMemo(() => Object.fromEntries(CHAINS.map(chain => [chain,
@@ -124,8 +126,30 @@ export default function StoresScreen() {
     </View>}
     {error && catalog && <View style={styles.notice}><Text style={styles.noticeText}>{error}</Text><Pressable onPress={retry}><Text style={styles.retryText}>Ponów</Text></Pressable></View>}
 
+    <View style={styles.viewSwitch} accessibilityLabel="Widok sklepów">
+      {(['map', 'list'] as const).map(mode => <Pressable key={mode} accessibilityRole="button"
+        accessibilityState={{ selected: view === mode }} accessibilityLabel={mode === 'map' ? 'Mapa sklepów' : 'Lista sklepów'}
+        onPress={() => { closeSuggestions(); setView(mode); }} style={[styles.viewButton, view === mode && styles.viewActive]}>
+        <Text style={styles.viewText}>{mode === 'map' ? 'Mapa' : 'Lista'}</Text>
+      </Pressable>)}
+    </View>
     <View style={styles.mapFrame}>
-      {catalog ? <StoreMap stores={filtered} selectedId={selectedId} onSelect={setSelectedId} userLocation={location} focus={focus} />
+      {catalog ? view === 'map'
+        ? <StoreMap stores={filtered} selectedId={selectedId} onSelect={setSelectedId} userLocation={location} focus={focus} />
+        : <FlatList data={listStores} keyExtractor={store => store.id} style={styles.storeList}
+          keyboardShouldPersistTaps="handled" contentContainerStyle={styles.storeListContent}
+          ListHeaderComponent={<Text style={styles.loadingText}>Sklepy: {filtered.length}. {location ? 'Najbliższe na początku. Odległość w linii prostej.' : 'Użyj lokalizacji, aby sortować według odległości.'}</Text>}
+          renderItem={({ item: store }) => <Pressable accessibilityRole="button"
+            accessibilityLabel={`Pokaż na mapie: ${store.name}, ${store.address}`}
+            onPress={() => { closeSuggestions(); setSelectedId(store.id); focusStores([store]); setView('map'); }} style={styles.storeRow}>
+            <Image source={{ uri: CHAIN_LOGOS[store.chain] }} style={styles.brandLogo} resizeMode="contain" accessible={false} />
+            <View style={styles.cardTitleArea}>
+              <Text style={styles.cardTitle}>{store.name}</Text>
+              <Text style={styles.address}>{store.address}</Text>
+              {location && <Text style={styles.distance}>{(distanceMeters(store, location) / 1000).toFixed(1)} km w linii prostej</Text>}
+              <Text style={styles.retryText}>Pokaż na mapie →</Text>
+            </View>
+          </Pressable>} />
         : <View style={styles.loading}>
           {loading ? <><ActivityIndicator size="large" color={colors.primary} /><Text style={styles.loadingText}>Wczytywanie sklepów…</Text></>
             : <><Text style={styles.errorTitle}>Sklepy są chwilowo niedostępne</Text><Text style={styles.loadingText}>{error}</Text>
@@ -143,7 +167,7 @@ export default function StoresScreen() {
           })}
         </View>
         <Pressable style={[styles.mapControl, compactControls && styles.compactMapControl]}
-          onPress={() => setFocus(old => ({ point: POLAND, bounds: POLAND_BOUNDS, request: (old?.request ?? 0) + 1 }))}
+          onPress={() => { setView('map'); setFocus(old => ({ point: POLAND, bounds: POLAND_BOUNDS, request: (old?.request ?? 0) + 1 })); }}
           accessibilityRole="button" accessibilityLabel="Pokaż całą Polskę"><Text style={styles.mapControlText}>Cała Polska</Text></Pressable>
       </View>}
 
@@ -155,7 +179,7 @@ export default function StoresScreen() {
         </Pressable>
       </View>}
 
-      {selected && <View style={styles.card} testID="store-card">
+      {selected && view === 'map' && <View style={styles.card} testID="store-card">
         <View style={styles.cardHeading}>
           <View style={styles.brandBadge}>
             <Image source={{ uri: CHAIN_LOGOS[selected.chain] }} resizeMode="contain" accessible={false} style={styles.brandLogo} />
@@ -184,6 +208,13 @@ export default function StoresScreen() {
 }
 
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
+  viewSwitch: { flexDirection: 'row', gap: 8 },
+  viewButton: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
+  viewActive: { backgroundColor: colors.secondary, borderColor: colors.link },
+  viewText: { color: colors.text, fontWeight: '700' },
+  storeList: { flex: 1, marginTop: 66 },
+  storeListContent: { padding: 12, gap: 10, paddingBottom: 24 },
+  storeRow: { flexDirection: 'row', gap: 12, alignItems: 'center', minHeight: 88, padding: 12, borderWidth: 1, borderColor: colors.border, borderRadius: 12, backgroundColor: colors.surface },
   compactScreen: { gap: 6, paddingTop: 8 },
   screen: { flex: 1, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 4, gap: 10 },
   locationButton: { width: 44, minHeight: 44, borderRadius: 10, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
